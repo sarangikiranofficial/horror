@@ -5,11 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="A single-player stealth mystery in a butcher's manor.">
   <title>Behind the Apron</title>
-  <link rel="stylesheet" href="style.css">
-  <script src="estate.js" defer></script>
-  <script src="audio.js" defer></script>
-  <script src="view.js" defer></script>
-  <script src="game.js" defer></script>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="main.js"></script>
 </head>
 <body>
 <main>
@@ -25,11 +22,26 @@
       <div id="toast" class="toast" role="status" hidden></div>
       <div id="fade" class="fade"></div>
       <div class="overlay intro" id="intro">
-        <div class="dialog">
-          <p class="eyebrow" id="storyLabel"></p>
-          <h2 id="storyTitle"></h2>
-          <div id="storyText"></div>
-          <div class="actions"><button class="primary" id="nextStory">Start prologue</button><button id="resume" hidden>Load checkpoint</button></div>
+        <div class="cutscene" id="cutscene">
+          <section class="title-card" id="titleCard" aria-labelledby="gameTitle">
+            <p class="case-mark">HOLLOW HOUSE · CASE FILE 07</p>
+            <h2 id="gameTitle">Behind the Apron</h2>
+            <p class="title-tagline">An undercover investigation</p>
+            <button class="primary title-continue" id="titleContinue">Begin briefing</button>
+            <button id="resume" hidden>Load checkpoint</button>
+            <p class="title-hint">Press Space or Enter</p>
+          </section>
+          <figure class="story-scene" id="storyScene" hidden>
+            <div class="camera-frame" id="cameraFrame">
+              <img id="cutsceneImage" alt="">
+              <button class="scene-continue" id="nextStory" aria-label="Continue briefing">Continue briefing</button>
+            </div>
+          </figure>
+          <div class="sr-only" aria-live="polite">
+            <p id="storyLabel"></p>
+            <h2 id="storyTitle"></h2>
+            <p id="storyText"></p>
+          </div>
         </div>
       </div>
       <div class="overlay" id="modal" hidden><section class="dialog" role="dialog" tabindex="-1" aria-labelledby="modalTitle"><p class="eyebrow" id="modalLabel"></p><h2 id="modalTitle"></h2><div id="modalContent"></div><div class="actions" id="modalButtons"></div></section></div>

@@ -130,3 +130,5 @@ const sound = (() => {
     }
   };
 })();
+
+export { sound };

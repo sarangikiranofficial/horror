@@ -1,18 +1,16 @@
 "use strict";
 
-const story = [
-  ["THE FIRST NIGHT • 11:46 PM","The last light in the alley.","Lenora Pike, a market porter, was walking home when the town lost power.","In the dark, the man from the butcher shop killed her. The storm swallowed the sound."],
-  ["THE HOLLOW CHRONICLE • SPECIAL EDITION","Two more killed.","In the weeks that followed, the same man killed a delivery driver and a bookkeeper.","The newspaper reported three deaths. Police had still identified no suspect."],
-  ["ROWAN VOSS • MARKET BUTCHER","A familiar face at the market.","By morning, Rowan Voss was back behind his counter. People had known him for years.","When he advertised for a live-in housekeeper, his neighbors offered to help him find one."],
-  ["HOLLOW HOUSE POLICE • CAPTAIN MIRA HALE","Find who did this.","“Three people are dead, Ellis. We still don’t know who the killer is.”","“All three handled deliveries near Hollow House. Take the housekeeping job and bring me evidence.”"],
-  ["ELLIS WARD • UNDERCOVER INVESTIGATOR","A borrowed name.","Ellis answers the ad under the name Alex Reed. Their badge and service papers stay at the station.","The police will check the yard’s trash bin for the case file. Once inside, Ellis will have to keep the house and investigate at the same time."],
-  ["HOLLOW HOUSE • THE NEXT MORNING","Everything in its place.","Voss opens the door. “Follow the work list. Put things back where you found them.”","“The cellar is private. I’ll be back when the market closes.”"]
-];
+import { WORLD, floors, stations, dutyIds, clues, important, safe, patrols,
+  clamp, distance, roomAt, blocked, lineOfSight } from "./maps.js";
+import { sound } from "./audio.js";
+import { story } from "./cutscene.js";
+import { $, screen, drawWorkbench, drawWorld, drawMini, drawFloorPlan } from "./renderer.js";
+
 const moves={KeyW:[0,-1],KeyS:[0,1],KeyA:[-1,0],KeyD:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
 const held=new Set();
 const saveKey="behind-the-apron-checkpoint-v1";
 const nightDelay=13;
-const returnWarning=12;
+const returnWarning=42;
 const suspicionRules={missedDuty:4,missedLimit:36,heardFootstep:3,heardSmallNoise:1,missingItem:10,
   seenHiding:17,unfinished:3,timeout:7,restrictedPerSecond:25,alert:68};
 const proofGroups=[
@@ -39,18 +37,16 @@ const latch = { options:["Circle","Diamond","Square"],order:[2,0,1] };
 const workbenchLimit=50;
 let state;
 let storyIndex=-1;
-let storyStarted=performance.now();
-let storyComplete=false;
-let storyLines=[];
 let nextThunder=0;
 let lastThunder=-Infinity;
 let dialog=null;
 let lastFrame=performance.now();
 let uiAt=0;
+let lastRenderError="";
 
 function fresh() {
   return {
-    status:"intro",time:0,closeAt:195+Math.random()*40,night:false,returned:false,attempts:3,
+    status:"intro",time:0,closeAt:1872+Math.random()*70,night:false,returned:false,attempts:3,
     suspicion:0,key:false,finished:[],found:[],linked:[],explored:["foyer"],disturbed:[],ripples:[],
     player:{floor:0,x:560,y:577,dir:{x:0,y:-1},moving:false,hidden:null,nextStep:0},
     npc:{floor:-1,x:557,y:720,dir:{x:0,y:-1},moving:false,mode:"At the market",nextStep:0,
@@ -86,6 +82,13 @@ function setup(saved) {
   held.clear();
   if(!saved) notify("Explore the house and finish chores before Voss returns.");
   updateHud();
+  try {
+    drawWorld(state,performance.now()/1000);
+    drawMini(state);
+  } catch(error) {
+    console.error("Behind the Apron initial scene failed:",error);
+    notify("The scene could not render: "+error.message);
+  }
 }
 function notify(message) {
   state.message=message;
@@ -106,40 +109,34 @@ function changeSuspicion(amount,reason) {
   if(previous<suspicionRules.alert&&state.suspicion>=suspicionRules.alert) sound.play("alert");
 }
 function storyPanel() {
-  const [label,title,...lines]=story[storyIndex]??[
-    "HOLLOW HOUSE POLICE • CASE FILE 07","The night the rain came",
-    "Start the prologue to hear the storm and follow the investigation."
-  ];
-  $("storyLabel").textContent=label;
-  $("storyTitle").textContent=title;
-  $("storyText").replaceChildren();
-  storyLines=lines.map(value=>{
-    const element=document.createElement("p");
-    element.className="story-line";
-    $("storyText").append(element);
-    return {element,value};
-  });
-  storyComplete=storyIndex<0;
-  $("nextStory").textContent=storyComplete?"Start prologue":"Reveal text";
-  $("resume").hidden=storyIndex>=0||!readSave();
-  screen.setAttribute("aria-label",title);
-  storyStarted=performance.now();
-  if(storyComplete) revealStory();
-}
-function revealStory() {
-  for(const {element,value} of storyLines) element.textContent=value;
-  storyComplete=true;
-  $("nextStory").textContent=storyIndex<0?"Start prologue":storyIndex===story.length-1?"Begin shift":"Continue";
-}
-function typeStory(now) {
-  if(storyComplete) return;
-  let remaining=now-storyStarted;
-  for(const {element,value} of storyLines) {
-    const line=value.slice(0,Math.max(0,Math.floor(remaining/24)));
-    if(element.textContent!==line) element.textContent=line;
-    remaining-=value.length*24+450;
+  const isTitle=storyIndex<0;
+  const panel=isTitle?null:story[storyIndex];
+  $("titleCard").hidden=!isTitle;
+  $("storyScene").hidden=isTitle;
+  $("resume").hidden=!isTitle||!readSave();
+  $("storyLabel").textContent=isTitle?"HOLLOW HOUSE CASE FILE 07":"BRIEFING SCENE "+(storyIndex+1)+" OF "+story.length;
+  $("storyTitle").textContent=isTitle?"Behind the Apron":panel.title;
+  $("storyText").textContent=isTitle?"An undercover investigation":panel.caption;
+  $("intro").classList.remove("lightning");
+  screen.setAttribute("aria-label",isTitle?"Behind the Apron title screen":panel.alt);
+  if(panel) {
+    const image=$("cutsceneImage");
+    image.src=panel.image;
+    image.alt=panel.alt;
+    $("storyScene").classList.toggle("stormy",Boolean(panel.stormy));
+    const scene=$("storyScene");
+    scene.classList.remove("entering");
+    const frame=$("cameraFrame");
+    frame.classList.remove("drifting");
+    requestAnimationFrame(()=>{
+      scene.classList.add("entering");
+      frame.classList.add("drifting");
+    });
+    nextThunder=performance.now()+2200+Math.random()*1700;
+    $("nextStory").setAttribute("aria-label",storyIndex===story.length-1?"Begin the shift":"Continue briefing to next scene");
+    const next=story[storyIndex+1];
+    if(next) { const preload=new Image(); preload.src=next.image; }
   }
-  if(remaining>=-450) revealStory();
 }
 function addButton(target,label,fn,primary=false) {
   const button=document.createElement("button");
@@ -812,7 +809,7 @@ function toggleMap() {
 let dutySignature="";
 function updateHud() {
   const p=state.player;
-  const clock=state.returned?1070+Math.floor((state.time-state.closeAt)*.52):535+Math.floor(state.time/state.closeAt*535);
+  const clock=state.returned?1070+Math.floor((state.time-state.closeAt)/3.5):535+Math.floor(state.time/3.5);
   const hour=Math.floor(clock/60)%24;
   $("clock").textContent=String(hour%12||12).padStart(2,"0")+":"+String(clock%60).padStart(2,"0")+(hour>=12?" PM":" AM");
   $("phase").textContent="DAY "+(1+Math.floor(clock/1440))+" • "+(state.status==="intro"?"ARRIVAL":state.night?"NIGHT":state.returned?"DUSK":"WORK SHIFT");
@@ -852,6 +849,16 @@ function updateHud() {
 }
 
 document.addEventListener("keydown",event=>{
+  if(state.status==="intro") {
+    if(event.code==="Space"||event.code==="Enter") {
+      event.preventDefault();
+      if(!event.repeat) advanceStory();
+    } else if(event.code==="Escape") {
+      event.preventDefault();
+      setup();
+    }
+    return;
+  }
   if(state.status!=="playing") return;
   const code=event.code;
   const number=code.match(/^Digit([1-3])$/);
@@ -871,20 +878,16 @@ document.addEventListener("keydown",event=>{
 document.addEventListener("keyup",event=>held.delete(event.code));
 window.addEventListener("blur",()=>held.clear());
 document.addEventListener("visibilitychange",()=>held.clear());
-$("nextStory").addEventListener("click",()=>{
+function advanceStory() {
   sound.unlock();
   sound.play("click");
-  if(storyIndex<0) {
-    sound.storm(true);
-    nextThunder=performance.now()+650;
-  } else if(!storyComplete) {
-    return revealStory();
-  }
+  if(storyIndex<0) sound.storm(true);
   if(storyIndex===story.length-1) return setup();
   storyIndex++;
-  if(storyIndex===story.length-1) sound.storm(false);
   storyPanel();
-});
+}
+$("nextStory").addEventListener("click",advanceStory);
+$("titleContinue").addEventListener("click",advanceStory);
 $("resume").addEventListener("click",()=>setup(readSave()));
 $("sound").addEventListener("click",()=>{
   const on=sound.toggle();
@@ -917,16 +920,27 @@ function frame(now) {
   const dt=Math.min(.05,(now-lastFrame)/1000);
   lastFrame=now;
   if(state.status==="intro") {
-    typeStory(now);
-    if(storyIndex>=0&&storyIndex<story.length-1&&now>=nextThunder) {
-      lastThunder=now;
+    if(storyIndex>=0&&story[storyIndex].stormy&&now>=nextThunder) {
       nextThunder=now+6800+Math.random()*4200;
       sound.thunder();
+      const intro=$("intro");
+      intro.classList.remove("lightning");
+      void intro.offsetWidth;
+      intro.classList.add("lightning");
+      setTimeout(()=>intro.classList.remove("lightning"),380);
     }
-    drawStory(storyIndex,now/1000,(now-storyStarted)/1000,(now-lastThunder)/1000);
   } else {
     if(state.status==="playing") advance(dt);
-    drawWorld(state,now/1000);
+    try {
+      drawWorld(state,now/1000);
+      lastRenderError="";
+    } catch(error) {
+      if(lastRenderError!==error.message) {
+        lastRenderError=error.message;
+        console.error("Behind the Apron renderer error:",error);
+        notify("The scene could not render: "+error.message);
+      }
+    }
     if(dialog?.canvas) drawWorkbench(dialog,state.time);
   }
   if(now>=uiAt) {

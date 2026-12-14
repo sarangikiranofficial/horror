@@ -110,3 +110,6 @@ function lineOfSight(floor,a,b) {
   }
   return true;
 }
+
+export { WORLD, floors, stations, dutyIds, clues, important, safe, patrols,
+  clamp, distance, roomAt, blocked, lineOfSight };
