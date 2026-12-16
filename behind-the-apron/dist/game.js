@@ -9,6 +9,7 @@ import { $, screen, drawWorkbench, drawWorld, drawMini, drawFloorPlan } from "./
 const moves={KeyW:[0,-1],KeyS:[0,1],KeyA:[-1,0],KeyD:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
 const held=new Set();
 const saveKey="behind-the-apron-checkpoint-v1";
+const gameClockRate=2;
 const nightDelay=13;
 const returnWarning=42;
 const suspicionRules={missedDuty:4,missedLimit:36,heardFootstep:3,heardSmallNoise:1,missingItem:10,
@@ -46,7 +47,7 @@ let lastRenderError="";
 
 function fresh() {
   return {
-    status:"intro",time:0,closeAt:1872+Math.random()*70,night:false,returned:false,attempts:3,
+    status:"intro",time:0,dayTime:0,closeAt:1872+Math.random()*70,night:false,returned:false,attempts:3,
     suspicion:0,key:false,finished:[],found:[],linked:[],explored:["foyer"],disturbed:[],ripples:[],
     player:{floor:0,x:560,y:577,dir:{x:0,y:-1},moving:false,hidden:null,nextStep:0},
     npc:{floor:-1,x:557,y:720,dir:{x:0,y:-1},moving:false,mode:"At the market",nextStep:0,
@@ -57,7 +58,11 @@ function fresh() {
 function readSave() {
   try {
     const data=JSON.parse(localStorage.getItem(saveKey));
-    return data?.status==="playing"&&data.player&&data.attempts>0 ? data : null;
+    if(data?.status==="playing"&&data.player&&data.attempts>0) {
+      data.dayTime??=data.time??0;
+      return data;
+    }
+    return null;
   } catch { return null; }
 }
 function setup(saved) {
@@ -666,7 +671,7 @@ const visits={
   "2:0":{x:225,y:398,in:[944,548]}
 };
 function plannedFloor() {
-  const cycle=Math.floor((state.time-state.closeAt)/24)%6;
+  const cycle=Math.floor((state.dayTime-state.closeAt)/24)%6;
   return [0,1,1,0,2,0][cycle];
 }
 function crossFloor(npc,destination) {
@@ -712,7 +717,7 @@ function moveNpc(dt) {
     changeSuspicion(-.8*dt);
   }
   const destination=plannedFloor();
-  const sleeping=state.night&&destination===1&&Math.floor((state.time-state.closeAt)/24)%6===2;
+  const sleeping=state.night&&destination===1&&Math.floor((state.dayTime-state.closeAt)/24)%6===2;
   if(npc.interest && npc.holdUntil<state.time) npc.interest=null;
   if(!sleeping||npc.interest) npc.rest=false;
   if(npc.rest) {
@@ -766,21 +771,22 @@ function moveNpc(dt) {
 
 function advance(dt) {
   state.time+=dt;
+  state.dayTime+=dt*gameClockRate;
   const p=state.player;
   const room=roomAt(p.floor,p.x,p.y)?.id??"yard";
   if(!state.explored.includes(room)) state.explored.push(room);
-  if(!state.returned&&state.time>=state.closeAt-returnWarning&&!state.warned) {
+  if(!state.returned&&state.dayTime>=state.closeAt-returnWarning&&!state.warned) {
     state.warned=true;
     sound.play("return");
     notify("A vehicle pulls into the driveway. Voss is returning.");
   }
-  if(!state.returned&&state.time>=state.closeAt) {
+  if(!state.returned&&state.dayTime>=state.closeAt) {
     state.returned=true;
     state.npc.floor=0;
     sound.play("door");
     audit();
   }
-  if(!state.night&&state.time>=state.closeAt+nightDelay) {
+  if(!state.night&&state.dayTime>=state.closeAt+nightDelay) {
     state.night=true;
     sound.atmosphere(true,true);
     notify("Nightfall. The cellar can now be opened with the Bedroom Key.");
@@ -809,7 +815,7 @@ function toggleMap() {
 let dutySignature="";
 function updateHud() {
   const p=state.player;
-  const clock=state.returned?1070+Math.floor((state.time-state.closeAt)/3.5):535+Math.floor(state.time/3.5);
+  const clock=state.returned?1070+Math.floor((state.dayTime-state.closeAt)/3.5):535+Math.floor(state.dayTime/3.5);
   const hour=Math.floor(clock/60)%24;
   $("clock").textContent=String(hour%12||12).padStart(2,"0")+":"+String(clock%60).padStart(2,"0")+(hour>=12?" PM":" AM");
   $("phase").textContent="DAY "+(1+Math.floor(clock/1440))+" • "+(state.status==="intro"?"ARRIVAL":state.night?"NIGHT":state.returned?"DUSK":"WORK SHIFT");
